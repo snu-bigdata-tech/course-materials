@@ -1,0 +1,44 @@
+# 비밀 값 (.env.example 은 커밋한다)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Node · 빌드 산출물
+node_modules/
+dist/
+*.local
+*.tsbuildinfo
+
+# 체크포인터 SQLite 파일 (CHECKPOINTER_SQLITE_PATH, 기본 data/)
+data/*.sqlite3
+data/*.sqlite3-*
+
+# 로그
+*.log
+*.log.*
+
+# Office 임시 파일 (PPT 등을 열어 둔 동안 생기는 잠금 파일)
+~$*
+
+# Claude Code 개인 로컬 설정 (.claude/skills 는 커밋한다)
+.claude/settings.local.json
+
+# OS · 에디터
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
