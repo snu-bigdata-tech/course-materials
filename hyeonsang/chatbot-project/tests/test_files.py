@@ -61,22 +61,17 @@ def test_pictures_in_documents_are_described(chat):
 
 
 def test_image_is_shrunk_and_sent_as_bytes(chat, gemini):
-    file = chat.upload("사진.png", picture((5000, 1000))).json()
-    assert (file["kind"], file["mime"]) == ("image", "image/jpeg")
+    file = chat.upload("사진.png", picture((5000, 2500))).json()
+    assert (file["kind"], file["mime"]) == ("image", "image/png")
     saved = chat.client.get(f"/api/files/{file['id']}").content
-    assert Image.open(io.BytesIO(saved)).size == (2048, 410)
+    assert Image.open(io.BytesIO(saved)).size == (2048, 1024)
     cid = chat.send("", attachment_ids=[file["id"]]).json()["id"]  # 글 없이 이미지만
     chat.wait(cid)
-    assert gemini.requests[-1].contents[0].parts[0].inline_data.data == saved
-
-
-def test_transparent_image_stays_png(chat):
-    data = picture(mode="RGBA", color=(255, 0, 0, 100))
-    assert chat.upload("a.png", data).json()["mime"] == "image/png"
+    assert gemini.requests[-1].contents[0].parts[1].inline_data.data == saved
 
 
 def test_refused_files(chat):
-    for name, data in {"a.exe": b"MZ", "a.heic": b"x", "a.png": b"not an image", "a.docx": b"", "b.pdf": b"%PDF-broken"}.items():
+    for name, data in {"a.exe": b"MZ", "a.heic": b"x", "a.jpg": b"", "a.png": b"not an image", "a.docx": b"", "b.pdf": b"%PDF-broken"}.items():
         response = chat.upload(name, data)
         assert response.status_code == 422, name
         assert isinstance(response.json()["detail"], str)

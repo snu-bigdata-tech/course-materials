@@ -96,13 +96,28 @@ new ResizeObserver(() => { if (following) scrollToBottom(); else $("to-bottom").
 function fileCard(file) {
   if (file.kind === "image") {
     const url = `/api/files/${file.id}`;
-    return el("a", { className: "file image", href: url, target: "_blank", rel: "noopener" }, el("img", { src: url, alt: file.name }));
+    const link = el("a", { className: "file image", href: url, target: "_blank", rel: "noopener", title: file.name }, el("img", { src: url, alt: file.name }));
+    link.onclick = (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;  // 새 탭으로 열기는 그대로 둔다
+      event.preventDefault();
+      openViewer(url, file.name);
+    };
+    return link;
   }
   const detail = `${file.chars.toLocaleString()}자${file.warning ? ` · ${file.warning}` : ""}`;
   return el("a", { className: "file", href: `/api/files/${file.id}`, target: "_blank", rel: "noopener", title: `${file.name}\n${detail}\n(변환된 내용 보기)` },
     el("span", { className: "file-icon" }, icon("file")),
     el("span", { className: "file-body" }, el("b", { textContent: file.name }), el("small", { textContent: detail })));
 }
+
+function openViewer(src, name) {
+  Object.assign($("viewer-image"), { src, alt: name });
+  $("viewer").showModal();
+}
+$("viewer-image").onload = ({ target }) => {  // 세로로 긴 캡처는 줄이지 않고 스크롤해서 본다
+  $("viewer").classList.toggle("long", target.naturalHeight > target.naturalWidth * 2.5);
+};
+$("viewer").onclick = (event) => { if (event.target.id !== "viewer-image") $("viewer").close(); };
 
 function actionButton(name, label, onclick) {
   const button = el("button", { type: "button", title: label }, icon(name));
@@ -388,7 +403,9 @@ $("think").onclick = () => {
 
 // ---------- 파일 첨부 ----------
 
-const isImage = (file) => /^image\/(png|jpeg|webp|gif|bmp|avif)$/.test(file.type);
+// 브라우저가 바로 보여 줄 수 있는 형식. HEIC 처럼 못 여는 사진은 서버가 변환한 뒤에 미리보기가 나온다.
+const canPreview = (file) => /^image\/(png|jpeg|webp|gif|bmp|avif)$/.test(file.type);
+const isPhoto = (name) => (state.config.accept_images ?? []).some((extension) => name.toLowerCase().endsWith(extension));
 
 function renderUploads() {
   chips.hidden = !state.uploads.length;
@@ -396,13 +413,14 @@ function renderUploads() {
     const remove = el("button", { type: "button", className: "remove" }, icon("close"));
     remove.setAttribute("aria-label", `${upload.name} 첨부 취소`);
     remove.onclick = () => removeUpload(upload);
-    if (upload.preview) {
+    const preview = upload.preview ?? (upload.file?.kind === "image" ? `/api/files/${upload.file.id}` : null);
+    if (preview) {
       return el("div", { className: `file image${upload.file ? "" : " loading"}`, title: upload.name },
-        el("img", { src: upload.preview, alt: upload.name }), upload.file ? null : el("span", { className: "spin" }), remove);
+        el("img", { src: preview, alt: upload.name }), upload.file ? null : el("span", { className: "spin" }), remove);
     }
     const detail = upload.file
-      ? upload.file.warning || (upload.file.kind === "image" ? formatSize(upload.size) : `${formatSize(upload.size)} · ${upload.file.chars.toLocaleString()}자`)
-      : "문서 읽는 중…";
+      ? upload.file.warning || `${formatSize(upload.size)} · ${upload.file.chars.toLocaleString()}자`
+      : isPhoto(upload.name) ? "사진 변환 중…" : "문서 읽는 중…";
     return el("div", { className: "file", title: `${upload.name}\n${detail}` },
       el("span", { className: "file-icon" }, upload.file ? icon("file") : el("span", { className: "spin" })),
       el("span", { className: "file-body" }, el("b", { textContent: upload.name }), el("small", { textContent: detail })), remove);
@@ -422,7 +440,7 @@ function removeUpload(upload) {
 async function addFile(file) {
   const upload = {
     name: file.name || "image.png", size: file.size, file: null, abort: new AbortController(),
-    preview: isImage(file) ? URL.createObjectURL(file) : null,
+    preview: canPreview(file) ? URL.createObjectURL(file) : null,
   };
   state.uploads.push(upload);
   renderUploads();
@@ -457,7 +475,10 @@ function addFiles(files) {
 }
 
 $("attach").onclick = () => $("file").click();
-$("file").onchange = (event) => { addFiles([...event.target.files]); event.target.value = ""; input.focus(); };
+$("attach-photo").onclick = () => $("photo").click();
+for (const id of ["file", "photo"]) {
+  $(id).onchange = (event) => { addFiles([...event.target.files]); event.target.value = ""; input.focus(); };
+}
 input.addEventListener("paste", (event) => {
   // 엑셀·워드에서 복사하면 글과 그림이 함께 오는데, 이때는 글을 붙여 넣는다
   const files = [...event.clipboardData.files];
@@ -633,6 +654,7 @@ try {
   state.config = await api("/api/config");
   $("model").textContent = state.config.model;
   $("file").accept = state.config.accept.join(",");
+  $("photo").accept = ["image/*", ...state.config.accept_images].join(",");
 } catch (error) {
   showNotice(error.message);
 }

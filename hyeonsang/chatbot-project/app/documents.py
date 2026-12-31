@@ -1,11 +1,10 @@
 """업로드한 파일을 모델이 읽을 수 있는 형태로 바꾼다.
 
 - 문서(PDF, HWP, DOCX, PPTX, XLSX …): OpenDocKit 으로 Markdown 으로 변환
-- 이미지: Gemini 가 그림을 직접 보도록 크기만 줄여 그대로 보관
+- 사진: Gemini 가 직접 보도록 images.py 에서 인코딩
 """
 
 import asyncio
-import io
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,14 +16,11 @@ from opendockit import (
     GeminiImageDescriber,
     IsolatedConverter,
 )
-from PIL import Image, ImageOps
 
 from app.config import Settings
+from app.images import ImageError, encode_image
 
-IMAGE_TYPES = frozenset(IMAGE_EXTENSIONS) - {".heic", ".heif"}  # HEIC 코덱은 GPL 이라 기본 설치에 없다
-ACCEPTED = sorted(SUPPORTED_EXTENSIONS | IMAGE_TYPES)
-MAX_IMAGE_SIDE = 2048
-MAX_IMAGE_PIXELS = 100_000_000
+ACCEPTED = sorted(SUPPORTED_EXTENSIONS | IMAGE_EXTENSIONS)
 
 ERRORS = {
     "unsupported_format": "지원하지 않는 형식의 파일입니다.",
@@ -61,28 +57,6 @@ class Prepared:
     warning: str | None = None
 
 
-def _prepare_image(data: bytes) -> Prepared:
-    """회전 정보를 적용하고 긴 변을 줄여 PNG/JPEG 로 다시 저장한다 (위치 등 메타데이터도 함께 사라진다)."""
-    try:
-        with Image.open(io.BytesIO(data)) as image:
-            if image.width * image.height > MAX_IMAGE_PIXELS:
-                raise FileError("이미지 해상도가 너무 높습니다.")
-            image = ImageOps.exif_transpose(image)
-            transparent = image.has_transparency_data
-            image = image.convert("RGBA" if transparent else "RGB")
-            image.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
-            out = io.BytesIO()
-            if transparent:
-                image.save(out, "PNG", optimize=True)
-            else:
-                image.save(out, "JPEG", quality=90)
-    except FileError:
-        raise
-    except Exception as exc:  # Pillow 는 손상된 파일에 여러 종류의 예외를 던진다
-        raise FileError("이미지를 열 수 없습니다. 파일이 손상되었는지 확인해 주세요.") from exc
-    return Prepared(kind="image", mime="image/png" if transparent else "image/jpeg", data=out.getvalue())
-
-
 class DocumentReader:
     """OpenDocKit 변환기. 문제가 있는 파일이 서버를 멈추지 않도록 별도 프로세스에서 변환한다."""
 
@@ -100,10 +74,12 @@ class DocumentReader:
 
     async def prepare(self, data: bytes, name: str) -> Prepared:
         extension = Path(name).suffix.lower()
-        if extension in {".heic", ".heif"}:
-            raise FileError("HEIC 이미지는 지원하지 않습니다. JPG나 PNG로 바꿔서 올려 주세요.")
-        if extension in IMAGE_TYPES:
-            return await asyncio.to_thread(_prepare_image, data)
+        if extension in IMAGE_EXTENSIONS:
+            try:
+                encoded, mime = await asyncio.to_thread(encode_image, data)
+            except ImageError as exc:
+                raise FileError(str(exc)) from exc
+            return Prepared(kind="image", mime=mime, data=encoded)
         if extension not in SUPPORTED_EXTENSIONS:
             raise FileError(ERRORS["unsupported_format"])
 

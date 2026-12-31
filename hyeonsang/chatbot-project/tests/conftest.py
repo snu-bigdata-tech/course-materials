@@ -40,7 +40,7 @@ class FakeGemini:
             await asyncio.Event().wait()
 
     async def generate_content(self, *, model, contents, config=None):
-        text = self.title if isinstance(contents, str) else "매출 막대그래프: 1분기 100, 2분기 150"
+        text = self.title if config else "매출 막대그래프: 1분기 100, 2분기 150"
         return types.GenerateContentResponse(candidates=[
             types.Candidate(content=types.Content(role="model", parts=[types.Part(text=text)]), finish_reason="STOP")])
 

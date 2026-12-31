@@ -10,7 +10,8 @@ from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from opendockit import IsolatedConverter
+from google.genai import types
+from opendockit import IMAGE_EXTENSIONS, IsolatedConverter
 from pydantic import BaseModel, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -21,6 +22,7 @@ from app.documents import ACCEPTED, DocumentReader, FileError
 from app.generation import Busy, Generator
 
 MAX_ATTACHMENTS = 10
+MAX_PHOTO_BYTES = 12 * 1024 * 1024  # 메시지 하나에 담는 사진의 합계 (gemini.MAX_INLINE_IMAGE_BYTES 보다 조금 작게)
 
 # 모델이 쓴 답변(첨부 문서의 영향을 받을 수 있다)이 외부 주소로 정보를 내보내지 못하게 막는다
 SECURITY_HEADERS = {
@@ -110,6 +112,7 @@ def create_app(settings: Settings | None = None, client=None) -> FastAPI:
     @app.get("/api/config")
     async def config():
         return {"ready": app.state.generator.ready, "model": settings.gemini_model, "accept": ACCEPTED,
+                "accept_images": sorted(IMAGE_EXTENSIONS),
                 "max_upload_bytes": settings.max_upload_bytes, "max_attachments": MAX_ATTACHMENTS}
 
     # ---- 대화 ----
@@ -154,14 +157,24 @@ def create_app(settings: Settings | None = None, client=None) -> FastAPI:
         if total > settings.max_context_chars:
             raise HTTPException(422, f"첨부 문서가 너무 깁니다. (합계 {total:,}자, 최대 {settings.max_context_chars:,}자)")
 
+        photos = [f for f in files if f["kind"] == "image"]
+        if sum(len(f["data"]) for f in photos) > MAX_PHOTO_BYTES:
+            raise HTTPException(422, "사진의 용량 합계가 너무 큽니다. 몇 장을 빼고 나누어 보내 주세요.")
+
         names = ", ".join(f["name"] for f in files)
-        provisional = " ".join((body.content or names).split())[:40]
+        only_photos = not body.content and len(photos) == len(files)
+        provisional = "사진" if only_photos else " ".join((body.content or names).split())[:40]
+        # 글 없이 사진만 보내면 파일 이름만으로는 제목을 지을 수 없어 사진을 함께 준다
+        title_photo = (types.Part.from_bytes(data=photos[0]["data"], mime_type=photos[0]["mime"])
+                       if photos and not body.content else None)
         title_from = f"{body.content}\n첨부파일: {names}" if names else body.content
+        if only_photos:
+            title_from = "(글 없이 사진만 보냈습니다)"  # 파일 이름을 주면 그것을 제목으로 삼는다
         try:
             if body.conversation_id is None:
                 conversation_id, message_id = await db.add_turn(None, provisional, body.content, ids)
                 app.state.generator.start(conversation_id, message_id, think=body.think,
-                                          title_from=title_from, provisional_title=provisional)
+                                          title_from=title_from, provisional_title=provisional, title_photo=title_photo)
             else:
                 conversation_id = body.conversation_id
                 await require_conversation(conversation_id)

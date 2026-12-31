@@ -31,16 +31,17 @@ uv run python -m app      # 처음 실행할 때 필요한 패키지를 설치�
 - **Think**: 켜면 모델이 더 오래 생각하고 답합니다 (`thinking_level` high, 끄면 minimal).
 - 파일 첨부(버튼, 끌어다 놓기, 이미지 붙여넣기)
   - 문서(PDF, HWP/HWPX, DOCX, PPTX, XLSX, CSV, 코드 등)는 OpenDocKit이 Markdown으로 바꿉니다. 보낸 문서 카드를 누르면 변환 결과를 볼 수 있습니다.
-  - 이미지(JPG, PNG, WebP 등)는 크기만 줄여 Gemini가 직접 봅니다. HEIC는 지원하지 않습니다.
+  - 사진(JPG, PNG, WebP, HEIC 등)은 AI가 직접 봅니다. 회전을 바로잡고 크기를 줄여 인코딩하며, 긴 화면 캡처는 글자가 읽히도록 나누어 보냅니다. 촬영 위치 같은 메타데이터는 저장하지도 보내지도 않습니다.
 - 코드 강조, 표, LaTeX 수식, 어두운 화면, 모바일 화면
 
 ## 알아 둘 점
 
 - 첨부한 내용과 대화는 답변을 위해 Google Gemini API로 전송됩니다. 문서 속 그림과 스캔 페이지도 읽기 위해 전송되며(문서당 최대 20장), `DESCRIBE_IMAGES=false` 로 끌 수 있습니다.
-- 이전 대화와 첨부 문서는 질문할 때마다 다시 보내므로, 긴 문서가 있는 대화는 토큰을 많이 씁니다.
+- 이전 대화와 첨부한 문서·사진은 질문할 때마다 다시 보내므로, 긴 문서가 있는 대화는 토큰을 많이 씁니다.
 - 로그인 기능이 없습니다. 기본값처럼 내 컴퓨터(127.0.0.1)에서만 쓰세요. 외부에 공개하려면 인증이 먼저 필요합니다.
 - 진행 중인 답변을 메모리에서 관리하므로 서버 프로세스는 하나만 실행하세요.
 - 모든 대화는 `data/chatbot.sqlite3` 에 있습니다. 백업할 때는 서버를 끄고 `data/` 폴더를 복사하세요.
+- HEIC를 읽는 `pillow-heif`에는 GPL/LGPL 코덱이 들어 있습니다. 이 앱을 묶어서 배포할 때는 라이선스를 확인하세요.
 
 ## 구조
 
@@ -52,6 +53,7 @@ app/
   generation.py   답변 생성 작업과 실시간 전달
   gemini.py       Gemini 요청, 시스템 프롬프트, 오류 안내
   documents.py    파일 변환 (OpenDocKit)
+  images.py       사진 인코딩
   db.py           SQLite
 static/           화면 (vendor/ 는 외부 라이브러리)
 tests/            테스트: uv run pytest  (API 키가 없어도 됩니다)

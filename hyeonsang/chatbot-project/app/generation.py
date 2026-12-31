@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from google import genai
+from google.genai import types
 
 from app import gemini
 from app.config import Settings
@@ -97,12 +98,13 @@ class Generator:
             self._reserved.discard(conversation_id)
 
     def start(self, conversation_id: str, message_id: int, *, think: bool,
-              title_from: str | None = None, provisional_title: str = "") -> None:
+              title_from: str | None = None, provisional_title: str = "",
+              title_photo: types.Part | None = None) -> None:
         generation = Generation(conversation_id, message_id)
         self._active[conversation_id] = generation
         title = None
         if title_from:
-            title = asyncio.create_task(self._title(generation, title_from, provisional_title))
+            title = asyncio.create_task(self._title(generation, title_from, provisional_title, title_photo))
             self._titles.add(title)
             title.add_done_callback(self._titles.discard)
         generation.task = asyncio.create_task(self._run(generation, think))
@@ -150,10 +152,11 @@ class Generator:
         finally:
             self._active.pop(generation.conversation_id, None)
 
-    async def _title(self, generation: Generation, first_message: str, provisional: str) -> None:
+    async def _title(self, generation: Generation, first_message: str, provisional: str,
+                     photo: types.Part | None) -> None:
         try:
             async with asyncio.timeout(20):
-                title = await gemini.make_title(self._client, self._settings.gemini_model, first_message)
+                title = await gemini.make_title(self._client, self._settings.gemini_model, first_message, photo)
             if title and await self._db.rename_conversation(generation.conversation_id, title, only_if=provisional):
                 generation.publish("title", {"title": title})
         except Exception as exc:  # 제목은 없어도 된다: 첫 메시지 앞부분이 그대로 제목이 된다
